@@ -92,6 +92,7 @@ export async function endpoints(appId: string, range: RangeKey) {
         p: percentiles,
       },
     },
+    { $sort: { requests: -1 } },
   ] as any[]);
   return rows.map((r) => ({
     method: r._id.method,

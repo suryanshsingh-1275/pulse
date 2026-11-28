@@ -1,4 +1,4 @@
-const BASE = process.env.DEMO_URL ?? "http://localhost:5000";
+const BASE = process.env.DEMO_URL ?? `http://localhost:${process.env.PORT ?? 3001}`;
 
 const scenarios: { weight: number; run: () => Promise<Response> }[] = [
   { weight: 40, run: () => fetch(`${BASE}/api/ok`) },

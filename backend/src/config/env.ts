@@ -1,4 +1,6 @@
+import "dotenv/config";
 import { z } from "zod";
+
 
 const schema = z.object({
   NODE_ENV: z.enum(["development", "staging", "production", "test"]).default("development"),

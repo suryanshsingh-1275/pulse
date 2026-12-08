@@ -21,7 +21,7 @@ function Shell() {
   const { user, logout } = useAuth();
   const { apps, current, select } = useApps();
   const navigate = useNavigate();
-  const live = useLive(current?._id);
+  const { last: live } = useLive(current?._id);
 
   return (
     <div className="flex h-full">

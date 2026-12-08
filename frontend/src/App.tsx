@@ -1,17 +1,32 @@
+import { lazy, Suspense } from "react";
 import { Link, Route, Routes } from "react-router-dom";
 import Layout from "./components/Layout";
 import ProtectedRoute from "./components/ProtectedRoute";
-import Alerts from "./pages/Alerts";
-import ApiMonitoring from "./pages/ApiMonitoring";
-import Applications from "./pages/Applications";
-import ComingSoon from "./pages/ComingSoon";
-import Errors from "./pages/Errors";
+import { SkeletonCard } from "./components/ui";
 import Landing from "./pages/Landing";
 import Login from "./pages/Login";
-import Logs from "./pages/Logs";
-import Overview from "./pages/Overview";
 import Register from "./pages/Register";
-import Settings from "./pages/Settings";
+
+const Overview = lazy(() => import("./pages/Overview"));
+const Applications = lazy(() => import("./pages/Applications"));
+const ApiMonitoring = lazy(() => import("./pages/ApiMonitoring"));
+const Errors = lazy(() => import("./pages/Errors"));
+const Logs = lazy(() => import("./pages/Logs"));
+const Alerts = lazy(() => import("./pages/Alerts"));
+const Settings = lazy(() => import("./pages/Settings"));
+const ComingSoon = lazy(() => import("./pages/ComingSoon"));
+
+function RouteFallback() {
+  return (
+    <div className="space-y-4">
+      <div className="skeleton h-7 w-48" />
+      <div className="grid gap-3 md:grid-cols-2">
+        <SkeletonCard lines={4} />
+        <SkeletonCard lines={4} />
+      </div>
+    </div>
+  );
+}
 
 function NotFoundPage({ consoleMode = false }: { consoleMode?: boolean }) {
   return (
@@ -35,17 +50,17 @@ export default function App() {
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
       <Route path="/app" element={<ProtectedRoute><Layout /></ProtectedRoute>}>
-        <Route index element={<Overview />} />
-        <Route path="applications" element={<Applications />} />
-        <Route path="api" element={<ApiMonitoring />} />
-        <Route path="errors" element={<Errors />} />
-        <Route path="logs" element={<Logs />} />
-        <Route path="traces" element={<ComingSoon title="Distributed Tracing" phase="Phase 6" />} />
-        <Route path="infrastructure" element={<ComingSoon title="Infrastructure" phase="Phase 6" />} />
-        <Route path="database" element={<ComingSoon title="Database Monitoring" phase="Phase 6" />} />
-        <Route path="alerts" element={<Alerts />} />
-        <Route path="ai" element={<ComingSoon title="AI Assistant" phase="Phase 7" />} />
-        <Route path="settings" element={<Settings />} />
+        <Route index element={<Suspense fallback={<RouteFallback />}><Overview /></Suspense>} />
+        <Route path="applications" element={<Suspense fallback={<RouteFallback />}><Applications /></Suspense>} />
+        <Route path="api" element={<Suspense fallback={<RouteFallback />}><ApiMonitoring /></Suspense>} />
+        <Route path="errors" element={<Suspense fallback={<RouteFallback />}><Errors /></Suspense>} />
+        <Route path="logs" element={<Suspense fallback={<RouteFallback />}><Logs /></Suspense>} />
+        <Route path="traces" element={<Suspense fallback={<RouteFallback />}><ComingSoon title="Distributed Tracing" phase="Phase 6" /></Suspense>} />
+        <Route path="infrastructure" element={<Suspense fallback={<RouteFallback />}><ComingSoon title="Infrastructure" phase="Phase 6" /></Suspense>} />
+        <Route path="database" element={<Suspense fallback={<RouteFallback />}><ComingSoon title="Database Monitoring" phase="Phase 6" /></Suspense>} />
+        <Route path="alerts" element={<Suspense fallback={<RouteFallback />}><Alerts /></Suspense>} />
+        <Route path="ai" element={<Suspense fallback={<RouteFallback />}><ComingSoon title="AI Assistant" phase="Phase 7" /></Suspense>} />
+        <Route path="settings" element={<Suspense fallback={<RouteFallback />}><Settings /></Suspense>} />
         <Route path="*" element={<NotFoundPage consoleMode />} />
       </Route>
       <Route path="*" element={<NotFoundPage />} />

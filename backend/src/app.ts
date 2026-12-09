@@ -21,8 +21,7 @@ app.get("/health", (_req, res) => res.json({ status: "ok" }));
 app.use("/api/v1", routes);
 
 // Serve React frontend
-const frontendPath = path.resolve(process.cwd(), "frontend/dist");
-
+const frontendPath = path.resolve(process.cwd(), "../frontend/dist");
 app.use(express.static(frontendPath));
 
 // React SPA fallback

@@ -1,37 +1,39 @@
+
 @import "tailwindcss";
 
 @theme {
-  --color-bg: #0b0d12;
-  --color-panel: #12151c;
-  --color-panel2: #181c25;
-  --color-line: #232834;
-  --color-line2: #2f3646;
-  --color-muted: #8a93a6;
-  --color-accent: #4f9dff;
-  --color-good: #34d399;
-  --color-warn: #fbbf24;
-  --color-bad: #f87171;
+  --color-bg: #fff7fa;
+  --color-panel: #ffffff;
+  --color-panel2: #fdf2f8;
+  --color-line: #f3d6e4;
+  --color-line2: #e9b8d0;
+  --color-ink: #1f1a24;
+  --color-muted: #7a6674;
+  --color-accent: #ec4899;
+  --color-good: #059669;
+  --color-warn: #d97706;
+  --color-bad: #e11d48;
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: ui-monospace, "JetBrains Mono", "Cascadia Code", Menlo, monospace;
 }
 
 html, body, #root {
   height: 100%;
-  color-scheme: dark;
+  color-scheme: light;
 }
 
 body {
   background: var(--color-bg);
-  color: #e6e9ef;
+  color: var(--color-ink);
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Crisp dark scrollbars for logs, stack traces, and tables */
+/* Soft pink scrollbars for logs, stack traces, and tables */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #2a3140 transparent;
+  scrollbar-color: #e9b8d0 transparent;
 }
 ::-webkit-scrollbar {
   width: 6px;
@@ -41,45 +43,63 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2a3140;
+  background: #e9b8d0;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #3a4358;
+  background: #d98bb1;
 }
 
 @layer components {
   .card {
-    @apply rounded-lg border border-line bg-panel p-4;
+    @apply rounded-lg border border-line bg-panel p-4 shadow-sm shadow-pink-200/40;
   }
   .btn {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-line bg-panel2 px-3 py-1.5 text-sm font-medium text-slate-200 transition hover:border-line2 hover:bg-[#1f2430] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-45 cursor-pointer;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-line bg-panel px-3 py-1.5 text-sm font-medium text-ink shadow-sm transition hover:border-line2 hover:bg-panel2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-45 cursor-pointer;
   }
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-sm font-semibold text-black transition hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-45 cursor-pointer;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md bg-accent px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm shadow-pink-300/50 transition hover:bg-[#db2777] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-45 cursor-pointer;
   }
   .btn-danger {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-bad/40 bg-bad/5 px-3 py-1.5 text-sm font-medium text-bad transition hover:border-bad/70 hover:bg-bad/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bad disabled:pointer-events-none disabled:opacity-45 cursor-pointer;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md border border-bad/40 bg-bad/5 px-3 py-1.5 text-sm font-medium text-bad transition hover:border-bad/70 hover:bg-bad/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bad disabled:pointer-events-none disabled:opacity-45 cursor-pointer;
   }
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm text-muted transition hover:bg-panel2 hover:text-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-45 cursor-pointer;
+    @apply inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm text-muted transition hover:bg-panel2 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-45 cursor-pointer;
   }
   .input {
-    @apply w-full rounded-md border border-line bg-bg px-3 py-2 text-sm text-slate-100 placeholder:text-muted/60 outline-none transition focus:border-accent focus:ring-1 focus:ring-accent/30 disabled:opacity-50;
+    @apply w-full rounded-md border border-line bg-white px-3 py-2 text-sm text-ink placeholder:text-muted/60 outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20 disabled:opacity-50;
   }
   .label {
     @apply mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-muted;
   }
   .th {
-    @apply px-3 py-2.5 text-left text-[11px] font-medium uppercase tracking-wider text-muted;
+    @apply bg-panel2 px-3 py-2.5 text-left text-[11px] font-medium uppercase tracking-wider text-muted;
   }
   .td {
-    @apply px-3 py-2.5 text-sm;
+    @apply px-3 py-2.5 text-sm text-ink;
   }
   .num {
     font-variant-numeric: tabular-nums;
   }
   .skeleton {
-    @apply animate-pulse rounded bg-panel2;
+    @apply animate-pulse rounded bg-pink-100;
   }
+}
+
+::selection {
+  background: #fbcfe8;
+  color: #1f1a24;
+}
+
+body {
+  background-image: radial-gradient(
+    ellipse 80% 50% at 50% -10%,
+    rgba(236, 72, 153, 0.12),
+    transparent
+  );
+  background-repeat: no-repeat;
+}
+
+:focus-visible {
+  outline-color: var(--color-accent);
 }

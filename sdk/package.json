@@ -1,5 +1,5 @@
 {
-  "name": "pulse-monitor",
+  "name": "@suryansh27/pulse-monitor",
   "version": "1.0.6",
   "description": "PULSE application monitoring SDK",
   "type": "module",

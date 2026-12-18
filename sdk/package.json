@@ -1,13 +1,27 @@
 {
   "name": "pulse-monitor",
-  "version": "0.1.0",
+  "version": "1.0.6",
   "description": "PULSE application monitoring SDK",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "require": "./dist/index.cjs"
+    },
+    "./express": {
+      "types": "./dist/express.d.ts",
+      "import": "./dist/express.js",
+      "require": "./dist/express.cjs"
+    }
+  },
   "files": ["dist"],
   "scripts": {
-    "build": "tsc",
-    "prepare": "tsc"
+    "build": "node scripts/build.mjs",
+    "prepare": "node scripts/build.mjs"
   },
   "engines": { "node": ">=18" },
   "license": "MIT",

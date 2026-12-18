@@ -225,3 +225,6 @@ const escapeRx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export function initPulse(config: PulseConfig) {
   return new PulseClient(config);
 }
+
+export type MonitorConfig = PulseConfig;
+export { PulseClient as Monitor };

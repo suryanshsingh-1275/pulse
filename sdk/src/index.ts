@@ -71,6 +71,8 @@ export interface DbEvent {
   queryShape: string;
   durationMs: number;
   error?: string;
+  traceId?: string;
+  spanId?: string;
   poolActive?: number;
   poolAvailable?: number;
   poolWaiting?: number;
@@ -313,12 +315,48 @@ export class PulseClient {
   }
 
   /** Record a database command/query timing event. */
-  recordDbEvent(event: Omit<DbEvent, "timestamp"> & { timestamp?: number }) {
+  recordDbEvent(event: Omit<DbEvent, "timestamp"> & { timestamp?: number; traceId?: string; spanId?: string }) {
     if (!this.cfg.enabled) return;
+    const tc = getTraceContext();
+    const durationMs = Math.round(event.durationMs * 100) / 100;
+    const ts = event.timestamp ?? Date.now();
+    const traceId = event.traceId ?? tc?.traceId;
+    const spanId = event.spanId ?? (traceId ? newSpanId() : undefined);
+
     this.push(this.dbEvents, {
       ...event,
-      durationMs: Math.round(event.durationMs * 100) / 100,
-      timestamp: event.timestamp ?? Date.now(),
+      durationMs,
+      traceId,
+      spanId,
+      timestamp: ts,
+    });
+
+    if (traceId && spanId) {
+      this.recordSpan({
+        traceId,
+        spanId,
+        parentSpanId: tc?.spanId,
+        name: `${event.collection}.${event.operation}`,
+        kind: "db",
+        status: event.error ? "error" : "ok",
+        durationMs,
+        startTime: Math.max(0, ts - durationMs),
+        attributes: { collection: event.collection, operation: event.operation, queryShape: event.queryShape },
+      });
+    }
+  }
+
+  /** Wrap a queue job execution in a "queue" span. */
+  async traceQueueJob<T>(
+    queueName: string,
+    jobName: string,
+    fn: () => Promise<T> | T,
+    attributes?: Record<string, unknown>
+  ): Promise<T> {
+    return this.startSpan(`queue:${queueName}:${jobName}`, "queue", fn, {
+      queue: queueName,
+      job: jobName,
+      ...attributes,
     });
   }
 

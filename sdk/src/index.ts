@@ -1,4 +1,6 @@
 import { randomUUID } from "crypto";
+import os from "os";
+import { monitorEventLoopDelay } from "perf_hooks";
 
 export interface PulseConfig {
   apiKey: string;
@@ -11,6 +13,8 @@ export interface PulseConfig {
   captureUncaught?: boolean;
   redactKeys?: string[];
   ignorePaths?: (string | RegExp)[];
+  sampleRuntime?: boolean;
+  runtimeIntervalMs?: number;
   debug?: boolean;
 }
 
@@ -18,6 +22,19 @@ type Level = "debug" | "info" | "warn" | "error";
 interface ReqEvent { method: string; path: string; statusCode: number; durationMs: number; requestId?: string; timestamp: number }
 interface ErrEvent { type: string; message: string; stack?: string; path?: string; method?: string; requestId?: string; timestamp: number }
 interface LogEvent { level: Level; message: string; meta?: Record<string, unknown>; timestamp: number }
+export interface RuntimeMetric {
+  rssBytes: number;
+  heapUsedBytes: number;
+  heapTotalBytes: number;
+  externalBytes?: number;
+  cpuLoad1m?: number;
+  cpuPercent?: number;
+  eventLoopLagP50Ms?: number;
+  eventLoopLagP95Ms?: number;
+  eventLoopLagP99Ms?: number;
+  activeHandles?: number;
+  timestamp: number;
+}
 export interface DbEvent {
   collection: string;
   operation: string;
@@ -38,7 +55,12 @@ export class PulseClient {
   private errors: ErrEvent[] = [];
   private logs: LogEvent[] = [];
   private dbEvents: DbEvent[] = [];
+  private runtimeMetrics: RuntimeMetric[] = [];
   private timer?: NodeJS.Timeout;
+  private runtimeTimer?: NodeJS.Timeout;
+  private elMonitor?: ReturnType<typeof monitorEventLoopDelay>;
+  private lastCpuUsage?: NodeJS.CpuUsage;
+  private lastCpuTime?: bigint;
   private flushing = false;
   private redactRx: RegExp;
 
@@ -52,6 +74,8 @@ export class PulseClient {
       maxBufferSize: 5000,
       maxRetries: 3,
       captureUncaught: false,
+      sampleRuntime: true,
+      runtimeIntervalMs: 10000,
       debug: false,
       ...config,
     };
@@ -63,6 +87,19 @@ export class PulseClient {
 
     this.timer = setInterval(() => void this.flush(), this.cfg.flushIntervalMs);
     this.timer.unref(); // never keep the host process alive
+
+    if (this.cfg.sampleRuntime) {
+      try {
+        this.elMonitor = monitorEventLoopDelay({ resolution: 20 });
+        this.elMonitor.enable();
+      } catch {
+        // ignore if unsupported
+      }
+      this.lastCpuUsage = process.cpuUsage();
+      this.lastCpuTime = process.hrtime.bigint();
+      this.runtimeTimer = setInterval(() => this.sampleRuntimeNow(), this.cfg.runtimeIntervalMs);
+      this.runtimeTimer.unref();
+    }
 
     if (this.cfg.captureUncaught) {
       process.on("uncaughtException", (err) => {
@@ -231,9 +268,58 @@ export class PulseClient {
     }
   }
 
+  /** Sample Node.js runtime metrics (RSS, heap, CPU, event-loop lag, active handles). */
+  sampleRuntimeNow() {
+    if (!this.cfg.enabled) return;
+    try {
+      const mem = process.memoryUsage();
+      const nowHr = process.hrtime.bigint();
+      let cpuPercent: number | undefined;
+      if (this.lastCpuUsage && this.lastCpuTime) {
+        const diffUsage = process.cpuUsage(this.lastCpuUsage);
+        const elapsedUs = Number(nowHr - this.lastCpuTime) / 1000;
+        if (elapsedUs > 0) {
+          cpuPercent = Math.min(100, Math.round((((diffUsage.user + diffUsage.system) / elapsedUs) * 100) * 100) / 100);
+        }
+      }
+      this.lastCpuUsage = process.cpuUsage();
+      this.lastCpuTime = nowHr;
+
+      let eventLoopLagP50Ms: number | undefined;
+      let eventLoopLagP95Ms: number | undefined;
+      let eventLoopLagP99Ms: number | undefined;
+      if (this.elMonitor) {
+        eventLoopLagP50Ms = Math.round((this.elMonitor.percentile(50) / 1e6) * 100) / 100;
+        eventLoopLagP95Ms = Math.round((this.elMonitor.percentile(95) / 1e6) * 100) / 100;
+        eventLoopLagP99Ms = Math.round((this.elMonitor.percentile(99) / 1e6) * 100) / 100;
+        this.elMonitor.reset();
+      }
+
+      const activeHandles = typeof (process as any)._getActiveHandles === "function"
+        ? (process as any)._getActiveHandles().length
+        : undefined;
+
+      this.push(this.runtimeMetrics, {
+        rssBytes: mem.rss,
+        heapUsedBytes: mem.heapUsed,
+        heapTotalBytes: mem.heapTotal,
+        externalBytes: mem.external,
+        cpuLoad1m: Math.round((os.loadavg()[0] ?? 0) * 100) / 100,
+        cpuPercent,
+        eventLoopLagP50Ms,
+        eventLoopLagP95Ms,
+        eventLoopLagP99Ms,
+        activeHandles,
+        timestamp: Date.now(),
+      });
+    } catch (e) {
+      this.debug(`sampleRuntimeNow failed: ${(e as Error).message}`);
+    }
+  }
+
   async flush(): Promise<void> {
     if (this.flushing || !this.cfg.enabled) return;
-    if (!this.requests.length && !this.errors.length && !this.logs.length && !this.dbEvents.length) return;
+    if (!this.requests.length && !this.errors.length && !this.logs.length && !this.dbEvents.length && !this.runtimeMetrics.length) return;
     this.flushing = true;
     try {
       const n = this.cfg.maxBatchSize;
@@ -243,6 +329,7 @@ export class PulseClient {
         errors: this.errors.splice(0, n),
         logs: this.logs.splice(0, n),
         dbEvents: this.dbEvents.splice(0, n),
+        runtimeMetrics: this.runtimeMetrics.splice(0, n),
       };
       const ok = await this.send(batch);
       if (!ok) {
@@ -251,6 +338,7 @@ export class PulseClient {
         this.errors.unshift(...batch.errors);
         this.logs.unshift(...batch.logs);
         this.dbEvents.unshift(...batch.dbEvents);
+        this.runtimeMetrics.unshift(...batch.runtimeMetrics);
         this.trim();
       }
     } finally {
@@ -260,10 +348,12 @@ export class PulseClient {
 
   async shutdown(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
-    for (let i = 0; i < 20 && (this.requests.length || this.errors.length || this.logs.length || this.dbEvents.length); i++) {
-      const before = this.requests.length + this.errors.length + this.logs.length + this.dbEvents.length;
+    if (this.runtimeTimer) clearInterval(this.runtimeTimer);
+    if (this.elMonitor) this.elMonitor.disable();
+    for (let i = 0; i < 20 && (this.requests.length || this.errors.length || this.logs.length || this.dbEvents.length || this.runtimeMetrics.length); i++) {
+      const before = this.requests.length + this.errors.length + this.logs.length + this.dbEvents.length + this.runtimeMetrics.length;
       await this.flush();
-      if (this.requests.length + this.errors.length + this.logs.length + this.dbEvents.length >= before) break; // not progressing
+      if (this.requests.length + this.errors.length + this.logs.length + this.dbEvents.length + this.runtimeMetrics.length >= before) break; // not progressing
     }
   }
 
@@ -280,7 +370,7 @@ export class PulseClient {
   }
 
   private trim() {
-    for (const buf of [this.requests, this.errors, this.logs, this.dbEvents] as unknown[][]) {
+    for (const buf of [this.requests, this.errors, this.logs, this.dbEvents, this.runtimeMetrics] as unknown[][]) {
       if (buf.length > this.cfg.maxBufferSize) buf.splice(0, buf.length - this.cfg.maxBufferSize);
     }
   }

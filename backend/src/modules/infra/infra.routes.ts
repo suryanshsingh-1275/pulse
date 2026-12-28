@@ -12,4 +12,8 @@ router.get("/runtime", asyncHandler(async (req, res) => {
   res.json({ data: await infra.runtimeTimeseries(req.params.appId, range) });
 }));
 
+router.get("/queues", asyncHandler(async (_req, res) => {
+  res.json({ data: await infra.queueSaturation() });
+}));
+
 export default router;

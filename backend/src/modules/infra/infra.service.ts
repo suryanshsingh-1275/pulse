@@ -1,6 +1,27 @@
 import { Types } from "mongoose";
+import { telemetryQueue } from "../../queues/telemetry.queue";
 import { RANGES, type RangeKey } from "../metrics/metrics.service";
 import { RuntimeMetric } from "../telemetry/runtimeMetric.model";
+
+const WORKER_CONCURRENCY = 5;
+const MAX_QUEUE_DEPTH = 10_000;
+
+export async function queueSaturation() {
+  const counts = await telemetryQueue.getJobCounts("waiting", "active", "completed", "failed", "delayed");
+  const waiting = counts.waiting ?? 0;
+  const active = counts.active ?? 0;
+  const saturationPercent = Math.min(100, Math.round(((waiting + active) / MAX_QUEUE_DEPTH) * 10000) / 100);
+  return {
+    waiting,
+    active,
+    completed: counts.completed ?? 0,
+    failed: counts.failed ?? 0,
+    delayed: counts.delayed ?? 0,
+    concurrency: WORKER_CONCURRENCY,
+    maxQueueDepth: MAX_QUEUE_DEPTH,
+    saturationPercent,
+  };
+}
 
 export async function runtimeTimeseries(appId: string, range: RangeKey) {
   const cfg = RANGES[range];

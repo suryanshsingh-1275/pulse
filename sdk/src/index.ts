@@ -18,6 +18,17 @@ type Level = "debug" | "info" | "warn" | "error";
 interface ReqEvent { method: string; path: string; statusCode: number; durationMs: number; requestId?: string; timestamp: number }
 interface ErrEvent { type: string; message: string; stack?: string; path?: string; method?: string; requestId?: string; timestamp: number }
 interface LogEvent { level: Level; message: string; meta?: Record<string, unknown>; timestamp: number }
+export interface DbEvent {
+  collection: string;
+  operation: string;
+  queryShape: string;
+  durationMs: number;
+  error?: string;
+  poolActive?: number;
+  poolAvailable?: number;
+  poolWaiting?: number;
+  timestamp: number;
+}
 
 const DEFAULT_REDACT = /pass(word)?|secret|token|authorization|api[-_]?key|card|cvv|ssn|cookie|credential/i;
 
@@ -26,6 +37,7 @@ export class PulseClient {
   private requests: ReqEvent[] = [];
   private errors: ErrEvent[] = [];
   private logs: LogEvent[] = [];
+  private dbEvents: DbEvent[] = [];
   private timer?: NodeJS.Timeout;
   private flushing = false;
   private redactRx: RegExp;
@@ -127,9 +139,97 @@ export class PulseClient {
     });
   }
 
+  /** Record a database command/query timing event. */
+  recordDbEvent(event: Omit<DbEvent, "timestamp"> & { timestamp?: number }) {
+    if (!this.cfg.enabled) return;
+    this.push(this.dbEvents, {
+      ...event,
+      durationMs: Math.round(event.durationMs * 100) / 100,
+      timestamp: event.timestamp ?? Date.now(),
+    });
+  }
+
+  /** Opt-in Mongoose / MongoDB driver command timing instrumentation. */
+  instrumentMongoose(mongooseInstance: any) {
+    if (!this.cfg.enabled || !mongooseInstance || typeof mongooseInstance.plugin !== "function") return;
+    const self = this;
+    const ops = [
+      "find",
+      "findOne",
+      "findOneAndUpdate",
+      "findOneAndDelete",
+      "updateOne",
+      "updateMany",
+      "deleteOne",
+      "deleteMany",
+      "countDocuments",
+    ];
+
+    try {
+      mongooseInstance.plugin(function pulseMongoosePlugin(schema: any) {
+        for (const op of ops) {
+          schema.pre(op, function (this: any) {
+            this._pulseStart = process.hrtime.bigint();
+          });
+          schema.post(op, function (this: any) {
+            if (!this._pulseStart) return;
+            const durationMs = Number(process.hrtime.bigint() - this._pulseStart) / 1e6;
+            const collection = this.mongooseCollection?.name ?? this.model?.collection?.name ?? "unknown";
+            self.recordDbEvent({
+              collection,
+              operation: op,
+              queryShape: `${collection}.${op}`,
+              durationMs,
+              ...self.readPoolStats(mongooseInstance),
+            });
+          });
+        }
+
+        schema.pre("aggregate", function (this: any) {
+          this._pulseStart = process.hrtime.bigint();
+        });
+        schema.post("aggregate", function (this: any) {
+          if (!this._pulseStart) return;
+          const durationMs = Number(process.hrtime.bigint() - this._pulseStart) / 1e6;
+          const collection = this._model?.collection?.name ?? "unknown";
+          self.recordDbEvent({
+            collection,
+            operation: "aggregate",
+            queryShape: `${collection}.aggregate`,
+            durationMs,
+            ...self.readPoolStats(mongooseInstance),
+          });
+        });
+      });
+    } catch (e) {
+      this.debug(`instrumentMongoose failed: ${(e as Error).message}`);
+    }
+  }
+
+  private readPoolStats(mongooseInstance: any): { poolActive?: number; poolAvailable?: number; poolWaiting?: number } {
+    try {
+      const client = mongooseInstance?.connection?.getClient?.();
+      const servers = client?.topology?.s?.servers;
+      if (!servers) return {};
+      let poolActive = 0;
+      let poolAvailable = 0;
+      let poolWaiting = 0;
+      for (const server of servers.values()) {
+        const pool = server?.s?.pool;
+        if (!pool) continue;
+        poolActive += Number(pool.totalConnectionCount ?? 0) - Number(pool.availableConnectionCount ?? 0);
+        poolAvailable += Number(pool.availableConnectionCount ?? 0);
+        poolWaiting += Number(pool.waitQueueSize ?? 0);
+      }
+      return { poolActive, poolAvailable, poolWaiting };
+    } catch {
+      return {};
+    }
+  }
+
   async flush(): Promise<void> {
     if (this.flushing || !this.cfg.enabled) return;
-    if (!this.requests.length && !this.errors.length && !this.logs.length) return;
+    if (!this.requests.length && !this.errors.length && !this.logs.length && !this.dbEvents.length) return;
     this.flushing = true;
     try {
       const n = this.cfg.maxBatchSize;
@@ -138,6 +238,7 @@ export class PulseClient {
         requests: this.requests.splice(0, n),
         errors: this.errors.splice(0, n),
         logs: this.logs.splice(0, n),
+        dbEvents: this.dbEvents.splice(0, n),
       };
       const ok = await this.send(batch);
       if (!ok) {
@@ -145,6 +246,7 @@ export class PulseClient {
         this.requests.unshift(...batch.requests);
         this.errors.unshift(...batch.errors);
         this.logs.unshift(...batch.logs);
+        this.dbEvents.unshift(...batch.dbEvents);
         this.trim();
       }
     } finally {
@@ -154,10 +256,10 @@ export class PulseClient {
 
   async shutdown(): Promise<void> {
     if (this.timer) clearInterval(this.timer);
-    for (let i = 0; i < 20 && (this.requests.length || this.errors.length || this.logs.length); i++) {
-      const before = this.requests.length + this.errors.length + this.logs.length;
+    for (let i = 0; i < 20 && (this.requests.length || this.errors.length || this.logs.length || this.dbEvents.length); i++) {
+      const before = this.requests.length + this.errors.length + this.logs.length + this.dbEvents.length;
       await this.flush();
-      if (this.requests.length + this.errors.length + this.logs.length >= before) break; // not progressing
+      if (this.requests.length + this.errors.length + this.logs.length + this.dbEvents.length >= before) break; // not progressing
     }
   }
 
@@ -174,7 +276,7 @@ export class PulseClient {
   }
 
   private trim() {
-    for (const buf of [this.requests, this.errors, this.logs] as unknown[][]) {
+    for (const buf of [this.requests, this.errors, this.logs, this.dbEvents] as unknown[][]) {
       if (buf.length > this.cfg.maxBufferSize) buf.splice(0, buf.length - this.cfg.maxBufferSize);
     }
   }

@@ -1,7 +1,7 @@
 import { randomUUID } from "crypto";
 import os from "os";
 import { monitorEventLoopDelay } from "perf_hooks";
-export {
+import {
   formatTraceparent,
   getTraceContext,
   newSpanId,
@@ -10,6 +10,15 @@ export {
   runWithTraceContext,
   type TraceContext,
 } from "./trace.js";
+export {
+  formatTraceparent,
+  getTraceContext,
+  newSpanId,
+  newTraceId,
+  parseTraceparent,
+  runWithTraceContext,
+  type TraceContext,
+};
 
 export interface PulseConfig {
   apiKey: string;
@@ -28,9 +37,21 @@ export interface PulseConfig {
 }
 
 type Level = "debug" | "info" | "warn" | "error";
-interface ReqEvent { method: string; path: string; statusCode: number; durationMs: number; requestId?: string; timestamp: number }
-interface ErrEvent { type: string; message: string; stack?: string; path?: string; method?: string; requestId?: string; timestamp: number }
-interface LogEvent { level: Level; message: string; meta?: Record<string, unknown>; timestamp: number }
+interface ReqEvent { method: string; path: string; statusCode: number; durationMs: number; requestId?: string; traceId?: string; spanId?: string; timestamp: number }
+interface ErrEvent { type: string; message: string; stack?: string; path?: string; method?: string; requestId?: string; traceId?: string; spanId?: string; timestamp: number }
+interface LogEvent { level: Level; message: string; meta?: Record<string, unknown>; traceId?: string; spanId?: string; timestamp: number }
+export interface SpanEvent {
+  traceId: string;
+  spanId: string;
+  parentSpanId?: string;
+  name: string;
+  kind: "server" | "client" | "db" | "queue" | "internal";
+  status: "ok" | "error";
+  durationMs: number;
+  startTime: number;
+  attributes?: Record<string, unknown>;
+  timestamp: number;
+}
 export interface RuntimeMetric {
   rssBytes: number;
   heapUsedBytes: number;
@@ -65,6 +86,7 @@ export class PulseClient {
   private logs: LogEvent[] = [];
   private dbEvents: DbEvent[] = [];
   private runtimeMetrics: RuntimeMetric[] = [];
+  private spans: SpanEvent[] = [];
   private timer?: NodeJS.Timeout;
   private runtimeTimer?: NodeJS.Timeout;
   private elMonitor?: ReturnType<typeof monitorEventLoopDelay>;
@@ -132,10 +154,19 @@ export class PulseClient {
     return (req: any, res: any, next: (e?: unknown) => void) => {
       if (!this.cfg.enabled || this.ignored(req.path ?? req.url)) return next();
       const start = process.hrtime.bigint();
+      const startTime = Date.now();
+      const incoming = parseTraceparent(req.headers?.["traceparent"]);
+      const traceId = incoming?.traceId ?? newTraceId();
+      const spanId = newSpanId();
+      const parentSpanId = incoming?.parentSpanId;
+
       req.pulseRequestId = req.headers?.["x-request-id"] ?? randomUUID();
+      req.pulseTraceId = traceId;
+      req.pulseSpanId = spanId;
+      res.setHeader?.("traceparent", formatTraceparent(traceId, spanId));
 
       res.on("finish", () => {
-        const durationMs = Number(process.hrtime.bigint() - start) / 1e6;
+        const durationMs = Math.round((Number(process.hrtime.bigint() - start) / 1e6) * 100) / 100;
         // use the route pattern (/users/:id) to avoid high-cardinality paths
         const path = req.route?.path
           ? `${req.baseUrl ?? ""}${req.route.path}`
@@ -146,12 +177,25 @@ export class PulseClient {
           method: req.method,
           path,
           statusCode: res.statusCode,
-          durationMs: Math.round(durationMs * 100) / 100,
+          durationMs,
           requestId: req.pulseRequestId,
-          timestamp: Date.now(),
+          traceId,
+          spanId,
+          timestamp: startTime,
+        });
+        this.recordSpan({
+          traceId,
+          spanId,
+          parentSpanId,
+          name: `${req.method} ${path}`,
+          kind: "server",
+          status: res.statusCode >= 500 ? "error" : "ok",
+          durationMs,
+          startTime,
+          attributes: { method: req.method, path, statusCode: res.statusCode },
         });
       });
-      next();
+      runWithTraceContext({ traceId, spanId, parentSpanId }, () => next());
     };
   }
 
@@ -166,23 +210,106 @@ export class PulseClient {
   captureException(err: unknown, ctx: { path?: string; method?: string; requestId?: string } = {}) {
     if (!this.cfg.enabled) return;
     const e = err instanceof Error ? err : new Error(String(err));
+    const tc = getTraceContext();
     this.push(this.errors, {
       type: e.name || "Error",
       message: e.message,
       stack: e.stack,
       ...ctx,
+      traceId: tc?.traceId,
+      spanId: tc?.spanId,
       timestamp: Date.now(),
     });
   }
 
   log(level: Level, message: string, meta?: Record<string, unknown>) {
     if (!this.cfg.enabled) return;
+    const tc = getTraceContext();
     this.push(this.logs, {
       level,
       message,
       meta: meta ? (this.redact(meta) as Record<string, unknown>) : undefined,
+      traceId: tc?.traceId,
+      spanId: tc?.spanId,
       timestamp: Date.now(),
     });
+  }
+
+  recordSpan(span: Omit<SpanEvent, "timestamp"> & { timestamp?: number }) {
+    if (!this.cfg.enabled) return;
+    this.push(this.spans, {
+      ...span,
+      durationMs: Math.round(span.durationMs * 100) / 100,
+      timestamp: span.timestamp ?? span.startTime,
+    });
+  }
+
+  async startSpan<T>(
+    name: string,
+    kind: SpanEvent["kind"],
+    fn: () => Promise<T> | T,
+    attributes?: Record<string, unknown>
+  ): Promise<T> {
+    if (!this.cfg.enabled) return fn();
+    const parent = getTraceContext();
+    const traceId = parent?.traceId ?? newTraceId();
+    const spanId = newSpanId();
+    const parentSpanId = parent?.spanId;
+    const start = process.hrtime.bigint();
+    const startTime = Date.now();
+    let status: "ok" | "error" = "ok";
+    try {
+      return await runWithTraceContext({ traceId, spanId, parentSpanId }, () => fn());
+    } catch (err) {
+      status = "error";
+      throw err;
+    } finally {
+      const durationMs = Number(process.hrtime.bigint() - start) / 1e6;
+      this.recordSpan({
+        traceId,
+        spanId,
+        parentSpanId,
+        name,
+        kind,
+        status,
+        durationMs,
+        startTime,
+        attributes,
+      });
+    }
+  }
+
+  /** Wrap globalThis.fetch to propagate traceparent and record outgoing HTTP client spans. */
+  instrumentFetch() {
+    if (!this.cfg.enabled || typeof globalThis.fetch !== "function") return;
+    const origFetch = globalThis.fetch.bind(globalThis);
+    const self = this;
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (urlStr.startsWith(self.cfg.endpoint)) {
+        return origFetch(input, init);
+      }
+      const method = (init?.method ?? "GET").toUpperCase();
+      let pathname = urlStr;
+      try {
+        pathname = new URL(urlStr).pathname;
+      } catch {
+        // keep raw if relative
+      }
+      return self.startSpan(
+        `HTTP ${method} ${pathname}`,
+        "client",
+        async () => {
+          const tc = getTraceContext();
+          const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
+          if (tc && !headers.has("traceparent")) {
+            headers.set("traceparent", formatTraceparent(tc.traceId, tc.spanId));
+          }
+          return origFetch(input, { ...init, headers });
+        },
+        { method, url: urlStr }
+      );
+    };
   }
 
   /** Record a database command/query timing event. */
@@ -328,7 +455,7 @@ export class PulseClient {
 
   async flush(): Promise<void> {
     if (this.flushing || !this.cfg.enabled) return;
-    if (!this.requests.length && !this.errors.length && !this.logs.length && !this.dbEvents.length && !this.runtimeMetrics.length) return;
+    if (!this.requests.length && !this.errors.length && !this.logs.length && !this.dbEvents.length && !this.runtimeMetrics.length && !this.spans.length) return;
     this.flushing = true;
     try {
       const n = this.cfg.maxBatchSize;
@@ -339,6 +466,7 @@ export class PulseClient {
         logs: this.logs.splice(0, n),
         dbEvents: this.dbEvents.splice(0, n),
         runtimeMetrics: this.runtimeMetrics.splice(0, n),
+        spans: this.spans.splice(0, n),
       };
       const ok = await this.send(batch);
       if (!ok) {
@@ -348,6 +476,7 @@ export class PulseClient {
         this.logs.unshift(...batch.logs);
         this.dbEvents.unshift(...batch.dbEvents);
         this.runtimeMetrics.unshift(...batch.runtimeMetrics);
+        this.spans.unshift(...batch.spans);
         this.trim();
       }
     } finally {
@@ -359,10 +488,10 @@ export class PulseClient {
     if (this.timer) clearInterval(this.timer);
     if (this.runtimeTimer) clearInterval(this.runtimeTimer);
     if (this.elMonitor) this.elMonitor.disable();
-    for (let i = 0; i < 20 && (this.requests.length || this.errors.length || this.logs.length || this.dbEvents.length || this.runtimeMetrics.length); i++) {
-      const before = this.requests.length + this.errors.length + this.logs.length + this.dbEvents.length + this.runtimeMetrics.length;
+    for (let i = 0; i < 20 && (this.requests.length || this.errors.length || this.logs.length || this.dbEvents.length || this.runtimeMetrics.length || this.spans.length); i++) {
+      const before = this.requests.length + this.errors.length + this.logs.length + this.dbEvents.length + this.runtimeMetrics.length + this.spans.length;
       await this.flush();
-      if (this.requests.length + this.errors.length + this.logs.length + this.dbEvents.length + this.runtimeMetrics.length >= before) break; // not progressing
+      if (this.requests.length + this.errors.length + this.logs.length + this.dbEvents.length + this.runtimeMetrics.length + this.spans.length >= before) break; // not progressing
     }
   }
 
@@ -379,7 +508,7 @@ export class PulseClient {
   }
 
   private trim() {
-    for (const buf of [this.requests, this.errors, this.logs, this.dbEvents, this.runtimeMetrics] as unknown[][]) {
+    for (const buf of [this.requests, this.errors, this.logs, this.dbEvents, this.runtimeMetrics, this.spans] as unknown[][]) {
       if (buf.length > this.cfg.maxBufferSize) buf.splice(0, buf.length - this.cfg.maxBufferSize);
     }
   }

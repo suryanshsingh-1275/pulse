@@ -8,6 +8,7 @@ import { ErrorEvent } from "./errorEvent.model";
 import { ErrorGroup } from "./errorGroup.model";
 import { RequestMetric } from "./requestMetric.model";
 import { RuntimeMetric } from "./runtimeMetric.model";
+import { Span } from "./span.model";
 import type { TelemetryJob } from "./telemetry.schema";
 
 const toDate = (t: number | string | undefined, fallback: number) => (t ? new Date(t) : new Date(fallback));
@@ -37,6 +38,12 @@ export async function processTelemetry(job: TelemetryJob) {
     appId,
     timestamp: toDate(m.timestamp, now),
   }));
+  const spans = (job.spans ?? []).map((s) => ({
+    ...s,
+    appId,
+    startTime: toDate(s.startTime, now),
+    timestamp: toDate(s.timestamp, now),
+  }));
   const errors = job.errors.map((e) => ({
     ...e,
     appId,
@@ -51,6 +58,7 @@ export async function processTelemetry(job: TelemetryJob) {
     errors.length ? ErrorEvent.insertMany(errors, { ordered: false }) : null,
     dbMetrics.length ? DbMetric.insertMany(dbMetrics, { ordered: false }) : null,
     runtimeMetrics.length ? RuntimeMetric.insertMany(runtimeMetrics, { ordered: false }) : null,
+    spans.length ? Span.insertMany(spans, { ordered: false }) : null,
   ]);
 
   if (errors.length) {

@@ -1,0 +1,57 @@
+import { Types } from "mongoose";
+import { ApiError } from "../../utils/ApiError";
+import { RANGES, type RangeKey } from "../metrics/metrics.service";
+import { Span } from "../telemetry/span.model";
+
+export async function listTraces(appId: string, range: RangeKey, page: number, limit: number) {
+  const since = new Date(Date.now() - RANGES[range].ms);
+  const match = { appId: new Types.ObjectId(appId), timestamp: { $gte: since } };
+  const skip = (page - 1) * limit;
+
+  const [items, countRows] = await Promise.all([
+    Span.aggregate<any>([
+      { $match: match },
+      { $sort: { startTime: 1 } },
+      {
+        $group: {
+          _id: "$traceId",
+          rootName: { $first: "$name" },
+          startTime: { $min: "$startTime" },
+          durationMs: { $max: "$durationMs" },
+          spanCount: { $sum: 1 },
+          hasError: { $max: { $cond: [{ $eq: ["$status", "error"] }, 1, 0] } },
+        },
+      },
+      { $sort: { startTime: -1 } },
+      { $skip: skip },
+      { $limit: limit },
+      {
+        $project: {
+          _id: 0,
+          traceId: "$_id",
+          rootName: 1,
+          startTime: 1,
+          durationMs: { $round: ["$durationMs", 2] },
+          spanCount: 1,
+          status: { $cond: [{ $eq: ["$hasError", 1] }, "error", "ok"] },
+        },
+      },
+    ]),
+    Span.aggregate([{ $match: match }, { $group: { _id: "$traceId" } }, { $count: "total" }]),
+  ]);
+
+  return {
+    items,
+    total: countRows[0]?.total ?? 0,
+    page,
+    limit,
+  };
+}
+
+export async function getTraceDetail(appId: string, traceId: string) {
+  const spans = await Span.find({ appId: new Types.ObjectId(appId), traceId })
+    .sort({ startTime: 1 })
+    .lean();
+  if (!spans.length) throw new ApiError(404, "Trace not found");
+  return { traceId, spans };
+}

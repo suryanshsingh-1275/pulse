@@ -7,6 +7,7 @@ import errorsRoutes from "../errors/errors.routes";
 import infraRoutes from "../infra/infra.routes";
 import logsRoutes from "../logs/logs.routes";
 import metricsRoutes from "../metrics/metrics.routes";
+import tracesRoutes from "../traces/traces.routes";
 import * as c from "./application.controller";
 
 const router = Router();
@@ -22,6 +23,7 @@ router.delete("/:appId", c.remove);
 router.post("/:appId/rotate-key", c.rotateKey);
 
 router.use("/:appId/metrics", metricsRoutes);
+router.use("/:appId/traces", tracesRoutes);
 router.use("/:appId/db", dbRoutes);
 router.use("/:appId/infra", infraRoutes);
 router.use("/:appId/errors", errorsRoutes);

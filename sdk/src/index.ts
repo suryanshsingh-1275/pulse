@@ -175,10 +175,12 @@ export class PulseClient {
             if (!this._pulseStart) return;
             const durationMs = Number(process.hrtime.bigint() - this._pulseStart) / 1e6;
             const collection = this.mongooseCollection?.name ?? this.model?.collection?.name ?? "unknown";
+            const filter = typeof this.getFilter === "function" ? this.getFilter() : undefined;
+            const shape = filter ? normalizeQueryShape(filter) : "";
             self.recordDbEvent({
               collection,
               operation: op,
-              queryShape: `${collection}.${op}`,
+              queryShape: shape ? `${collection}.${op}(${shape})` : `${collection}.${op}`,
               durationMs,
               ...self.readPoolStats(mongooseInstance),
             });
@@ -192,10 +194,12 @@ export class PulseClient {
           if (!this._pulseStart) return;
           const durationMs = Number(process.hrtime.bigint() - this._pulseStart) / 1e6;
           const collection = this._model?.collection?.name ?? "unknown";
+          const pipeline = typeof this.pipeline === "function" ? this.pipeline() : undefined;
+          const shape = pipeline ? normalizeQueryShape(pipeline) : "";
           self.recordDbEvent({
             collection,
             operation: "aggregate",
-            queryShape: `${collection}.aggregate`,
+            queryShape: shape ? `${collection}.aggregate(${shape})` : `${collection}.aggregate`,
             durationMs,
             ...self.readPoolStats(mongooseInstance),
           });
@@ -323,6 +327,35 @@ export class PulseClient {
 }
 
 const escapeRx = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function stripValues(val: unknown, depth = 0): unknown {
+  if (depth > 4 || val == null) return "?";
+  if (val instanceof Date || val instanceof RegExp) return "?";
+  if (Array.isArray(val)) {
+    if (val.length === 0) return [];
+    return typeof val[0] === "object" && val[0] !== null ? [stripValues(val[0], depth + 1)] : ["?"];
+  }
+  if (typeof val === "object") {
+    // Mongoose ObjectId or BSON-like objects
+    if ("_bsontype" in val || typeof (val as { toHexString?: unknown }).toHexString === "function") return "?";
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(val as object).sort()) {
+      out[key] = stripValues((val as Record<string, unknown>)[key], depth + 1);
+    }
+    return out;
+  }
+  return "?";
+}
+
+/** Normalize a MongoDB filter or aggregation pipeline into a value-free query shape. */
+export function normalizeQueryShape(input: unknown): string {
+  try {
+    const normalized = JSON.stringify(stripValues(input));
+    return normalized.length > 500 ? `${normalized.slice(0, 497)}...` : normalized;
+  } catch {
+    return "{}";
+  }
+}
 
 export function initPulse(config: PulseConfig) {
   return new PulseClient(config);

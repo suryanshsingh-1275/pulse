@@ -4,7 +4,11 @@ const ruleSchema = new Schema(
   {
     appId: { type: Schema.Types.ObjectId, required: true, index: true },
     name: { type: String, required: true, trim: true, maxlength: 80 },
-    metric: { type: String, enum: ["errorRate", "avgLatency", "p95Latency"], required: true },
+    metric: {
+      type: String,
+      enum: ["errorRate", "avgLatency", "p95Latency", "memoryRssMb", "eventLoopLagP95Ms"],
+      required: true,
+    },
     threshold: { type: Number, required: true },
     windowMinutes: { type: Number, default: 5, min: 1, max: 1440 },
     severity: { type: String, enum: ["info", "warning", "critical"], default: "warning" },

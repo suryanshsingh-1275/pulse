@@ -68,3 +68,24 @@ export async function runtimeTimeseries(appId: string, range: RangeKey) {
 
   return { latest, series };
 }
+
+export async function runtimeWindowStats(appId: string | Types.ObjectId, minutes: number) {
+  const since = new Date(Date.now() - minutes * 60_000);
+  const [r] = await RuntimeMetric.aggregate<any>([
+    { $match: { appId: new Types.ObjectId(String(appId)), timestamp: { $gte: since } } },
+    {
+      $group: {
+        _id: null,
+        total: { $sum: 1 },
+        memoryRssMb: { $avg: { $divide: ["$rssBytes", 1048576] } },
+        eventLoopLagP95Ms: { $avg: "$eventLoopLagP95Ms" },
+      },
+    },
+  ]);
+  if (!r) return { total: 0, memoryRssMb: 0, eventLoopLagP95Ms: 0 };
+  return {
+    total: r.total as number,
+    memoryRssMb: Number(r.memoryRssMb ?? 0),
+    eventLoopLagP95Ms: Number(r.eventLoopLagP95Ms ?? 0),
+  };
+}

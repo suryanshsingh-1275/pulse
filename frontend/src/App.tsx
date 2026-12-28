@@ -16,6 +16,7 @@ const Logs = lazy(() => import("./pages/Logs"));
 const Alerts = lazy(() => import("./pages/Alerts"));
 const DatabaseMonitoring = lazy(() => import("./pages/DatabaseMonitoring"));
 const Settings = lazy(() => import("./pages/Settings"));
+const Traces = lazy(() => import("./pages/Traces"));
 const ComingSoon = lazy(() => import("./pages/ComingSoon"));
 
 function RouteFallback() {
@@ -57,7 +58,7 @@ export default function App() {
         <Route path="api" element={<Suspense fallback={<RouteFallback />}><ApiMonitoring /></Suspense>} />
         <Route path="errors" element={<Suspense fallback={<RouteFallback />}><Errors /></Suspense>} />
         <Route path="logs" element={<Suspense fallback={<RouteFallback />}><Logs /></Suspense>} />
-        <Route path="traces" element={<Suspense fallback={<RouteFallback />}><ComingSoon title="Distributed Tracing" phase="Phase 6" /></Suspense>} />
+        <Route path="traces" element={<Suspense fallback={<RouteFallback />}><Traces /></Suspense>} />
         <Route path="infrastructure" element={<Suspense fallback={<RouteFallback />}><Infrastructure /></Suspense>} />
         <Route path="database" element={<Suspense fallback={<RouteFallback />}><DatabaseMonitoring /></Suspense>} />
         <Route path="alerts" element={<Suspense fallback={<RouteFallback />}><Alerts /></Suspense>} />

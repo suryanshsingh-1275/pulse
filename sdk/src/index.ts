@@ -1,6 +1,15 @@
 import { randomUUID } from "crypto";
 import os from "os";
 import { monitorEventLoopDelay } from "perf_hooks";
+export {
+  formatTraceparent,
+  getTraceContext,
+  newSpanId,
+  newTraceId,
+  parseTraceparent,
+  runWithTraceContext,
+  type TraceContext,
+} from "./trace.js";
 
 export interface PulseConfig {
   apiKey: string;

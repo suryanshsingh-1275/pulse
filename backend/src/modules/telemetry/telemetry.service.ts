@@ -7,6 +7,7 @@ import { DbMetric } from "./dbMetric.model";
 import { ErrorEvent } from "./errorEvent.model";
 import { ErrorGroup } from "./errorGroup.model";
 import { RequestMetric } from "./requestMetric.model";
+import { RuntimeMetric } from "./runtimeMetric.model";
 import type { TelemetryJob } from "./telemetry.schema";
 
 const toDate = (t: number | string | undefined, fallback: number) => (t ? new Date(t) : new Date(fallback));
@@ -31,6 +32,11 @@ export async function processTelemetry(job: TelemetryJob) {
     poolWaiting: d.poolWaiting,
     timestamp: toDate(d.timestamp, now),
   }));
+  const runtimeMetrics = (job.runtimeMetrics ?? []).map((m) => ({
+    ...m,
+    appId,
+    timestamp: toDate(m.timestamp, now),
+  }));
   const errors = job.errors.map((e) => ({
     ...e,
     appId,
@@ -44,6 +50,7 @@ export async function processTelemetry(job: TelemetryJob) {
     logs.length ? AppLog.insertMany(logs, { ordered: false }) : null,
     errors.length ? ErrorEvent.insertMany(errors, { ordered: false }) : null,
     dbMetrics.length ? DbMetric.insertMany(dbMetrics, { ordered: false }) : null,
+    runtimeMetrics.length ? RuntimeMetric.insertMany(runtimeMetrics, { ordered: false }) : null,
   ]);
 
   if (errors.length) {

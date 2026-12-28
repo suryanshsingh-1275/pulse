@@ -4,6 +4,7 @@ import { validate } from "../../middleware/validate";
 import alertsRoutes from "../alerts/alerts.routes";
 import dbRoutes from "../db/db.routes";
 import errorsRoutes from "../errors/errors.routes";
+import infraRoutes from "../infra/infra.routes";
 import logsRoutes from "../logs/logs.routes";
 import metricsRoutes from "../metrics/metrics.routes";
 import * as c from "./application.controller";
@@ -22,6 +23,7 @@ router.post("/:appId/rotate-key", c.rotateKey);
 
 router.use("/:appId/metrics", metricsRoutes);
 router.use("/:appId/db", dbRoutes);
+router.use("/:appId/infra", infraRoutes);
 router.use("/:appId/errors", errorsRoutes);
 router.use("/:appId/logs", logsRoutes);
 router.use("/:appId/alerts", alertsRoutes);

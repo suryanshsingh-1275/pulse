@@ -1,6 +1,8 @@
 import { Types } from "mongoose";
 import { ApiError } from "../../utils/ApiError";
 import { RANGES, type RangeKey } from "../metrics/metrics.service";
+import { AppLog } from "../telemetry/appLog.model";
+import { ErrorEvent } from "../telemetry/errorEvent.model";
 import { Span } from "../telemetry/span.model";
 
 export async function listTraces(appId: string, range: RangeKey, page: number, limit: number) {
@@ -49,9 +51,12 @@ export async function listTraces(appId: string, range: RangeKey, page: number, l
 }
 
 export async function getTraceDetail(appId: string, traceId: string) {
-  const spans = await Span.find({ appId: new Types.ObjectId(appId), traceId })
-    .sort({ startTime: 1 })
-    .lean();
+  const appObjectId = new Types.ObjectId(appId);
+  const [spans, errors, logs] = await Promise.all([
+    Span.find({ appId: appObjectId, traceId }).sort({ startTime: 1 }).lean(),
+    ErrorEvent.find({ appId: appObjectId, traceId }).sort({ timestamp: -1 }).limit(50).lean(),
+    AppLog.find({ appId: appObjectId, traceId }).sort({ timestamp: 1 }).limit(100).lean(),
+  ]);
   if (!spans.length) throw new ApiError(404, "Trace not found");
-  return { traceId, spans };
+  return { traceId, spans, errors, logs };
 }

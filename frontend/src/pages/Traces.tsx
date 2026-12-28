@@ -50,7 +50,13 @@ export default function Traces() {
 
   const detailQuery = useQuery({
     queryKey: ["app", id, "trace", selectedTraceId],
-    queryFn: () => api<{ traceId: string; spans: SpanItem[] }>(`/apps/${id}/traces/${selectedTraceId}`),
+    queryFn: () =>
+      api<{
+        traceId: string;
+        spans: SpanItem[];
+        errors: { _id: string; type: string; message: string; fingerprint: string; timestamp: string }[];
+        logs: { _id: string; level: string; message: string; timestamp: string }[];
+      }>(`/apps/${id}/traces/${selectedTraceId}`),
     enabled: !!id && !!selectedTraceId,
   });
 
@@ -197,6 +203,37 @@ export default function Traces() {
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {(detailQuery.data?.errors?.length ?? 0) > 0 && (
+            <div className="space-y-2 border-t border-line pt-3">
+              <h3 className="text-xs font-semibold text-slate-900">Linked Errors ({detailQuery.data!.errors.length})</h3>
+              <div className="space-y-1.5">
+                {detailQuery.data!.errors.map((err) => (
+                  <div key={err._id} className="flex items-center justify-between rounded border border-red-200 bg-red-50/50 px-2.5 py-1.5 text-xs">
+                    <div className="truncate">
+                      <span className="font-semibold text-red-700">{err.type}:</span>{" "}
+                      <span className="text-slate-800">{err.message}</span>
+                    </div>
+                    <span className="ml-2 shrink-0 font-mono text-[11px] text-muted">{err.fingerprint.slice(0, 8)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(detailQuery.data?.logs?.length ?? 0) > 0 && (
+            <div className="space-y-2 border-t border-line pt-3">
+              <h3 className="text-xs font-semibold text-slate-900">Linked Logs ({detailQuery.data!.logs.length})</h3>
+              <div className="max-h-48 space-y-1 overflow-y-auto font-mono text-[11px]">
+                {detailQuery.data!.logs.map((log) => (
+                  <div key={log._id} className="flex gap-2 rounded bg-slate-50 px-2 py-1">
+                    <span className="uppercase text-muted">{log.level}</span>
+                    <span className="text-slate-800">{log.message}</span>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </section>

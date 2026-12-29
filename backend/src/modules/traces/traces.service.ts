@@ -5,9 +5,21 @@ import { AppLog } from "../telemetry/appLog.model";
 import { ErrorEvent } from "../telemetry/errorEvent.model";
 import { Span } from "../telemetry/span.model";
 
-export async function listTraces(appId: string, range: RangeKey, page: number, limit: number) {
+export async function listTraces(
+  appId: string,
+  range: RangeKey,
+  page: number,
+  limit: number,
+  filters: { status?: "ok" | "error"; minMs?: number; search?: string } = {}
+) {
   const since = new Date(Date.now() - RANGES[range].ms);
-  const match = { appId: new Types.ObjectId(appId), timestamp: { $gte: since } };
+  const match: Record<string, unknown> = { appId: new Types.ObjectId(appId), timestamp: { $gte: since } };
+  if (filters.status) match.status = filters.status;
+  if (filters.minMs && filters.minMs > 0) match.durationMs = { $gte: filters.minMs };
+  if (filters.search?.trim()) {
+    const escaped = filters.search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    match.name = { $regex: escaped, $options: "i" };
+  }
   const skip = (page - 1) * limit;
 
   const [items, countRows] = await Promise.all([

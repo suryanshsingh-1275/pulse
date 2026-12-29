@@ -39,12 +39,20 @@ export default function Traces() {
   const { current, range } = useApps();
   const id = current?._id;
   const [page, setPage] = useState(1);
+  const [statusFilter, setStatusFilter] = useState<"" | "ok" | "error">("");
+  const [minMs, setMinMs] = useState(0);
+  const [search, setSearch] = useState("");
   const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
 
   const listQuery = useQuery({
-    queryKey: ["app", id, "traces", range, page],
-    queryFn: () =>
-      api<{ items: TraceSummary[]; total: number }>(`/apps/${id}/traces?range=${range}&page=${page}&limit=20`),
+    queryKey: ["app", id, "traces", range, page, statusFilter, minMs, search],
+    queryFn: () => {
+      const params = new URLSearchParams({ range, page: String(page), limit: "20" });
+      if (statusFilter) params.set("status", statusFilter);
+      if (minMs > 0) params.set("minMs", String(minMs));
+      if (search.trim()) params.set("search", search.trim());
+      return api<{ items: TraceSummary[]; total: number }>(`/apps/${id}/traces?${params.toString()}`);
+    },
     enabled: !!id,
   });
 
@@ -82,9 +90,49 @@ export default function Traces() {
       />
 
       <section className="card space-y-3">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-900">Recent Traces</h2>
-          <Badge tone="neutral">{total} traces</Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Filter endpoint..."
+              aria-label="Filter endpoint"
+              className="input w-40 py-1 text-xs"
+            />
+            <select
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value as "" | "ok" | "error");
+                setPage(1);
+              }}
+              aria-label="Filter status"
+              className="input w-28 py-1 text-xs"
+            >
+              <option value="">All status</option>
+              <option value="ok">OK</option>
+              <option value="error">Error</option>
+            </select>
+            <select
+              value={minMs}
+              onChange={(e) => {
+                setMinMs(Number(e.target.value));
+                setPage(1);
+              }}
+              aria-label="Minimum duration"
+              className="input w-28 py-1 text-xs"
+            >
+              <option value={0}>Any duration</option>
+              <option value={50}>&ge; 50 ms</option>
+              <option value={200}>&ge; 200 ms</option>
+              <option value={500}>&ge; 500 ms</option>
+            </select>
+            <Badge tone="neutral">{total} traces</Badge>
+          </div>
         </div>
 
         {listQuery.isLoading ? (

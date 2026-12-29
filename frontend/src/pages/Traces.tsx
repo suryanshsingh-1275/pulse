@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { GitBranchIcon } from "../components/Icons";
 import { Badge, Empty, ErrorBox, NoApp, PageHeader, RangePicker, SkeletonTable } from "../components/ui";
 import { api } from "../lib/api";
@@ -38,11 +39,12 @@ const KIND_COLOR: Record<SpanItem["kind"], string> = {
 export default function Traces() {
   const { current, range } = useApps();
   const id = current?._id;
+  const [searchParams] = useSearchParams();
   const [page, setPage] = useState(1);
-  const [statusFilter, setStatusFilter] = useState<"" | "ok" | "error">("");
+  const [statusFilter, setStatusFilter] = useState<"" | "ok" | "error">((searchParams.get("status") as "" | "ok" | "error") || "");
   const [minMs, setMinMs] = useState(0);
   const [search, setSearch] = useState("");
-  const [selectedTraceId, setSelectedTraceId] = useState<string | null>(null);
+  const [selectedTraceId, setSelectedTraceId] = useState<string | null>(searchParams.get("traceId"));
 
   const listQuery = useQuery({
     queryKey: ["app", id, "traces", range, page, statusFilter, minMs, search],

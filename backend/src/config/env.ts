@@ -15,6 +15,9 @@ const schema = z
     JWT_EXPIRES_IN: z.string().default("7d"),
     CLIENT_URL: z.string().url().default("http://localhost:5173"),
     TELEMETRY_TTL_DAYS: z.coerce.number().int().positive().default(30),
+    AI_PROVIDER: z.enum(["gemini", "openai", "groq"]).default("gemini"),
+    AI_API_KEY: z.string().optional(),
+    AI_MODEL: z.string().optional(),
   })
   .superRefine((data, ctx) => {
     if (data.NODE_ENV === "production") {

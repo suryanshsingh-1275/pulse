@@ -151,7 +151,7 @@ export function buildTriageGraph(
         ],
       };
     })
-    .addNode("answer", async (state) => {
+    .addNode("respond", async (state) => {
       const finalAnswer = state.verified
         ? state.analysis
         : `${state.analysis}\n\nNote: Telemetry evidence for this time window was limited; verify once more traffic is ingested.`;
@@ -164,8 +164,8 @@ export function buildTriageGraph(
     .addEdge("classify", "gatherEvidence")
     .addEdge("gatherEvidence", "analyze")
     .addEdge("analyze", "verify")
-    .addEdge("verify", "answer")
-    .addEdge("answer", END);
+    .addEdge("verify", "respond")
+    .addEdge("respond", END);
 
   return graph.compile();
 }

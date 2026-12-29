@@ -1,6 +1,6 @@
 {
   "name": "@suryansh27/pulse-monitor",
-  "version": "1.0.6",
+  "version": "1.1.0",
   "description": "PULSE application monitoring SDK",
   "type": "module",
   "main": "./dist/index.cjs",

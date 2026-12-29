@@ -1,10 +1,12 @@
 import { Router } from "express";
+import { Types } from "mongoose";
 import { z } from "zod";
 import { redis } from "../../config/redis";
 import { ApiError } from "../../utils/ApiError";
 import { asyncHandler } from "../../utils/asyncHandler";
 import { buildTriageGraph } from "./ai.graph";
 import { getAiProviderInfo, getChatModel, isAiConfigured } from "./ai.provider";
+import { AiMessage } from "./aiMessage.model";
 
 const chatSchema = z.object({
   question: z.string().trim().min(2).max(1000),
@@ -15,6 +17,17 @@ const router = Router({ mergeParams: true });
 router.get("/status", (_req, res) => {
   res.json({ data: getAiProviderInfo() });
 });
+
+router.get(
+  "/history",
+  asyncHandler(async (req, res) => {
+    const rows = await AiMessage.find({ appId: new Types.ObjectId(req.params.appId) })
+      .sort({ createdAt: -1 })
+      .limit(30)
+      .lean();
+    res.json({ data: rows.reverse() });
+  })
+);
 
 router.post(
   "/chat",
@@ -80,13 +93,24 @@ router.post(
         }
       }
 
-      sendEvent("done", {
-        answer: finalState?.answer ?? "No response generated.",
-        citations: finalState?.citations ?? [],
-        steps: finalState?.steps ?? [],
-      });
+      const answer = finalState?.answer ?? "No response generated.";
+      const citations = finalState?.citations ?? [];
+      const steps = finalState?.steps ?? [];
+
+      await AiMessage.insertMany([
+        { appId: new Types.ObjectId(appId), role: "user", content: question },
+        { appId: new Types.ObjectId(appId), role: "assistant", content: answer, citations, steps },
+      ]).catch(() => {});
+
+      sendEvent("done", { answer, citations, steps });
     } catch (err) {
-      sendEvent("error", { message: (err as Error).message || "AI triage failed" });
+      const msg = (err as Error).message || "AI triage failed";
+      const friendly = /401|403|api.?key/i.test(msg)
+        ? "Invalid AI_API_KEY. Check your provider key in backend/.env."
+        : /429|quota|rate/i.test(msg)
+          ? "AI provider rate limit exceeded. Please wait and retry."
+          : msg;
+      sendEvent("error", { message: friendly });
     } finally {
       res.end();
     }

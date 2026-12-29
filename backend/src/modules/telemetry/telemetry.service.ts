@@ -3,9 +3,12 @@ import { redis } from "../../config/redis";
 import { getIO } from "../../sockets";
 import { errorFingerprint } from "../../utils/fingerprint";
 import { AppLog } from "./appLog.model";
+import { DbMetric } from "./dbMetric.model";
 import { ErrorEvent } from "./errorEvent.model";
 import { ErrorGroup } from "./errorGroup.model";
 import { RequestMetric } from "./requestMetric.model";
+import { RuntimeMetric } from "./runtimeMetric.model";
+import { Span } from "./span.model";
 import type { TelemetryJob } from "./telemetry.schema";
 
 const toDate = (t: number | string | undefined, fallback: number) => (t ? new Date(t) : new Date(fallback));
@@ -16,6 +19,31 @@ export async function processTelemetry(job: TelemetryJob) {
 
   const requests = job.requests.map((r) => ({ ...r, appId, timestamp: toDate(r.timestamp, now) }));
   const logs = job.logs.map((l) => ({ ...l, appId, timestamp: toDate(l.timestamp, now) }));
+  const dbMetrics = (job.dbEvents ?? []).map((d) => ({
+    appId,
+    collectionName: d.collection,
+    operation: d.operation,
+    queryShape: d.queryShape,
+    durationMs: d.durationMs,
+    error: d.error,
+    traceId: d.traceId,
+    spanId: d.spanId,
+    poolActive: d.poolActive,
+    poolAvailable: d.poolAvailable,
+    poolWaiting: d.poolWaiting,
+    timestamp: toDate(d.timestamp, now),
+  }));
+  const runtimeMetrics = (job.runtimeMetrics ?? []).map((m) => ({
+    ...m,
+    appId,
+    timestamp: toDate(m.timestamp, now),
+  }));
+  const spans = (job.spans ?? []).map((s) => ({
+    ...s,
+    appId,
+    startTime: toDate(s.startTime, now),
+    timestamp: toDate(s.timestamp, now),
+  }));
   const errors = job.errors.map((e) => ({
     ...e,
     appId,
@@ -28,6 +56,9 @@ export async function processTelemetry(job: TelemetryJob) {
     requests.length ? RequestMetric.insertMany(requests, { ordered: false }) : null,
     logs.length ? AppLog.insertMany(logs, { ordered: false }) : null,
     errors.length ? ErrorEvent.insertMany(errors, { ordered: false }) : null,
+    dbMetrics.length ? DbMetric.insertMany(dbMetrics, { ordered: false }) : null,
+    runtimeMetrics.length ? RuntimeMetric.insertMany(runtimeMetrics, { ordered: false }) : null,
+    spans.length ? Span.insertMany(spans, { ordered: false }) : null,
   ]);
 
   if (errors.length) {

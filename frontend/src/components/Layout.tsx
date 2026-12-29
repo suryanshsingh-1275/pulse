@@ -25,7 +25,6 @@ interface NavItem {
   to: string;
   label: string;
   icon: ComponentType<{ size?: number; className?: string }>;
-  soon?: boolean;
 }
 
 const SECTIONS: { title: string; items: NavItem[] }[] = [
@@ -49,10 +48,10 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
   {
     title: "Roadmap",
     items: [
-      { to: "/app/traces", label: "Distributed Tracing", icon: GitBranchIcon, soon: true },
-      { to: "/app/infrastructure", label: "Infrastructure", icon: CpuIcon, soon: true },
-      { to: "/app/database", label: "Database Monitoring", icon: DatabaseIcon, soon: true },
-      { to: "/app/ai", label: "AI Assistant", icon: SparklesIcon, soon: true },
+      { to: "/app/traces", label: "Distributed Tracing", icon: GitBranchIcon },
+      { to: "/app/infrastructure", label: "Infrastructure", icon: CpuIcon },
+      { to: "/app/database", label: "Database Monitoring", icon: DatabaseIcon },
+      { to: "/app/ai", label: "AI Assistant", icon: SparklesIcon },
     ],
   },
 ];
@@ -131,7 +130,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
               {section.title}
             </div>
             <div className="space-y-0.5">
-              {section.items.map(({ to, label, icon: ItemIcon, soon }) => (
+              {section.items.map(({ to, label, icon: ItemIcon }) => (
                 <NavLink
                   key={to}
                   to={to}
@@ -141,9 +140,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                     `flex items-center justify-between rounded-md px-2.5 py-1.5 text-sm transition ${
                       isActive
                         ? "bg-accent/15 font-medium text-accent"
-                        : soon
-                          ? "text-muted/75 hover:bg-panel2 hover:text-slate-200"
-                          : "text-muted hover:bg-panel2 hover:text-slate-100"
+                        : "text-muted hover:bg-panel2 hover:text-slate-100"
                     }`
                   }
                 >
@@ -151,11 +148,6 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                     <ItemIcon size={15} className="shrink-0" />
                     <span className="truncate">{label}</span>
                   </span>
-                  {soon && (
-                    <span className="ml-2 shrink-0 rounded border border-line bg-bg px-1.5 py-0.5 text-[10px] text-muted">
-                      Soon
-                    </span>
-                  )}
                 </NavLink>
               ))}
             </div>

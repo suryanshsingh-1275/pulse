@@ -8,7 +8,7 @@ const router = Router({ mergeParams: true });
 
 const ruleSchema = z.object({
   name: z.string().min(2).max(80),
-  metric: z.enum(["errorRate", "avgLatency", "p95Latency"]),
+  metric: z.enum(["errorRate", "avgLatency", "p95Latency", "memoryRssMb", "eventLoopLagP95Ms"]),
   threshold: z.number().positive(),
   windowMinutes: z.number().int().min(1).max(1440).default(5),
   severity: z.enum(["info", "warning", "critical"]).default("warning"),

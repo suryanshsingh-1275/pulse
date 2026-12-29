@@ -33,6 +33,7 @@ export interface PulseConfig {
   ignorePaths?: (string | RegExp)[];
   sampleRuntime?: boolean;
   runtimeIntervalMs?: number;
+  traceSampleRate?: number;
   debug?: boolean;
 }
 
@@ -89,6 +90,7 @@ export class PulseClient {
   private dbEvents: DbEvent[] = [];
   private runtimeMetrics: RuntimeMetric[] = [];
   private spans: SpanEvent[] = [];
+  private dropped = { requests: 0, errors: 0, logs: 0, dbEvents: 0, runtimeMetrics: 0, spans: 0 };
   private timer?: NodeJS.Timeout;
   private runtimeTimer?: NodeJS.Timeout;
   private elMonitor?: ReturnType<typeof monitorEventLoopDelay>;
@@ -109,6 +111,7 @@ export class PulseClient {
       captureUncaught: false,
       sampleRuntime: true,
       runtimeIntervalMs: 10000,
+      traceSampleRate: 1,
       debug: false,
       ...config,
     };
@@ -239,11 +242,16 @@ export class PulseClient {
 
   recordSpan(span: Omit<SpanEvent, "timestamp"> & { timestamp?: number }) {
     if (!this.cfg.enabled) return;
+    if (this.cfg.traceSampleRate < 1 && Math.random() >= this.cfg.traceSampleRate) return;
     this.push(this.spans, {
       ...span,
       durationMs: Math.round(span.durationMs * 100) / 100,
       timestamp: span.timestamp ?? span.startTime,
     });
+  }
+
+  getDroppedCounts() {
+    return { ...this.dropped };
   }
 
   async startSpan<T>(
@@ -546,8 +554,20 @@ export class PulseClient {
   }
 
   private trim() {
-    for (const buf of [this.requests, this.errors, this.logs, this.dbEvents, this.runtimeMetrics, this.spans] as unknown[][]) {
-      if (buf.length > this.cfg.maxBufferSize) buf.splice(0, buf.length - this.cfg.maxBufferSize);
+    const pairs: [keyof typeof this.dropped, unknown[]][] = [
+      ["requests", this.requests],
+      ["errors", this.errors],
+      ["logs", this.logs],
+      ["dbEvents", this.dbEvents],
+      ["runtimeMetrics", this.runtimeMetrics],
+      ["spans", this.spans],
+    ];
+    for (const [key, buf] of pairs) {
+      if (buf.length > this.cfg.maxBufferSize) {
+        const overflow = buf.length - this.cfg.maxBufferSize;
+        buf.splice(0, overflow);
+        this.dropped[key] += overflow;
+      }
     }
   }
 

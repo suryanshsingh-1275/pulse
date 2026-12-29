@@ -17,6 +17,8 @@ const schema = new Schema({
 
 schema.index({ appId: 1, timestamp: -1 });
 schema.index({ appId: 1, traceId: 1, startTime: 1 });
+schema.index({ appId: 1, status: 1, timestamp: -1 });
+schema.index({ appId: 1, durationMs: -1, timestamp: -1 });
 schema.index({ timestamp: 1 }, { expireAfterSeconds: env.TELEMETRY_TTL_DAYS * 86400 });
 
 export const Span = model("Span", schema);
